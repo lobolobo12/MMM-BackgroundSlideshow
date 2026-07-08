@@ -46,6 +46,38 @@ module.exports = NodeHelper.create({
     }
     return array;
   },
+  // Shuffles while spreading images from the same folder apart. A plain uniform
+  // shuffle is statistically random, but with thousands of images it regularly
+  // places photos from the same folder (i.e. same day/event) back-to-back, which
+  // reads as "not random". This spaces each folder's photos evenly across the
+  // whole list, so the order feels random (same idea as a music player's shuffle).
+  shuffleArraySpread (filePaths) {
+    // group by immediate parent folder (event/date for typical photo libraries)
+    const groupedByFolder = new Map();
+    for (const imgobject of filePaths) {
+      const parts = imgobject.path.split('/');
+      const folder = parts[parts.length - 2];
+      if (!groupedByFolder.has(folder)) {
+        groupedByFolder.set(folder, []);
+      }
+      groupedByFolder.get(folder).push(imgobject);
+    }
+
+    // Shuffle each folder, then give every image a sort key evenly spaced across
+    // [0, 1) with a random per-folder offset. Sorting by that key interleaves the
+    // folders: a folder's photos land at regular intervals instead of in a run,
+    // and the random offset keeps folders from lining up in the same slots.
+    const keyed = [];
+    for (const images of groupedByFolder.values()) {
+      this.shuffleArray(images);
+      const offset = Math.random();
+      for (let i = 0; i < images.length; i++) {
+        keyed.push({sortKey: (i + offset) / images.length, image: images[i]});
+      }
+    }
+    keyed.sort((a, b) => a.sortKey - b.sortKey);
+    return keyed.map((entry) => entry.image);
+  },
   shuffleImagesLoopFolders (filePaths) {
     Log.log('shuffleImagesLoopFolders = true!');
     Log.debug(`filePaths: \n${filePaths.map((img) => `${img.path}\n`)}`);
@@ -231,7 +263,7 @@ module.exports = NodeHelper.create({
     if (config.randomizeImagesLoopFolders) {
       finalImageList = this.shuffleImagesLoopFolders(imageListToUse);
     } else if (config.randomizeImageOrder) {
-      finalImageList = this.shuffleArray(imageListToUse);
+      finalImageList = this.shuffleArraySpread(imageListToUse);
     } else {
       finalImageList = this.sortImageList(
         imageListToUse,
